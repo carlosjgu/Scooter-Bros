@@ -1,0 +1,1285 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1d1c24">
+<meta name="robots" content="noindex">
+<title>Scooter Bros · demo</title>
+<style>
+  /* ---------- Colores y base ---------- */
+  :root {
+    --fondo: #e9e7e1;
+    --tinta: #1d1c24;
+    --suave: #6d6c78;
+    --linea: #e4e2ea;
+    --cliente: #4f46e5;        /* color de la app del cliente */
+    --cliente-suave: #eef0ff;
+    --conductor: #0f766e;      /* color de la app del conductor */
+    --conductor-suave: #e6f4f1;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    color: var(--tinta);
+    background: var(--fondo);
+    display: flex;
+    flex-direction: column;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button { touch-action: manipulation; }   /* en móvil, que un toque doble no amplíe la página */
+
+  /* ---------- Barra de arriba ---------- */
+  .barra {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 24px;
+    background: #1d1c24; color: #fff;
+  }
+  .marca strong { font-size: 18px; }
+  .marca span { margin-left: 10px; font-size: 13px; color: #b9b8c6; }
+  .reiniciar {
+    font: inherit; font-size: 14px; font-weight: 600;
+    color: #1d1c24; background: #fff;
+    border: 0; border-radius: 999px; padding: 8px 16px; cursor: pointer;
+  }
+  .reiniciar:hover { background: #dddbd3; }
+  .fin .reiniciar { background: #ffd666; }     /* al acabar la historia, el botón se resalta */
+
+  /* Aviso «te toca»: señala en qué app está el siguiente paso */
+  .puesto h2 em, .pestana em {
+    font-style: normal; font-size: 11px; font-weight: 700; line-height: 1.3;
+    text-transform: uppercase; letter-spacing: .5px; white-space: nowrap;
+    padding: 2px 8px; border-radius: 999px;
+    background: #ffd666; color: #1d1c24;
+  }
+
+  /* Pestañas para cambiar de app (solo se ven en pantallas pequeñas) */
+  .cambio, .ayuda { display: none; }
+  .pestana {
+    font: inherit; font-size: 15px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    min-width: 0; padding: 10px 4px; border: 0; border-radius: 10px;
+    background: #34333d; color: #c9c8d2; cursor: pointer;
+  }
+  .pestana em { font-size: 10px; padding: 2px 6px; }
+  .pestana.activa[data-rol="cliente"] { background: var(--cliente); color: #fff; }
+  .pestana.activa[data-rol="conductor"] { background: var(--conductor); color: #fff; }
+  .pestana em { display: none; }
+  .pestana.toca em { display: inline-block; }
+  .pestana.toca:not(.activa) em { animation: late .7s ease-in-out infinite alternate; }
+  @keyframes late { to { transform: scale(1.14); } }
+  .pestana i { display: none; width: 8px; height: 8px; border-radius: 50%; background: #ffd666; }
+  .pestana.novedad i { display: inline-block; }
+
+  /* ---------- Los dos móviles ---------- */
+  .sala {
+    flex: 1; min-height: 0;
+    display: flex; justify-content: center; align-items: flex-start;
+    padding: 12px 16px; overflow: auto;
+  }
+  .escenario { display: flex; gap: 72px; }
+  .puesto { width: 320px; }
+  .puesto h2 {
+    margin: 0 0 8px; height: 32px; padding: 0 16px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 14px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 1.2px; color: var(--suave);
+  }
+  .puesto h2 em { visibility: hidden; }
+  .puesto.toca h2 em { visibility: visible; }
+  .movil {
+    position: relative;
+    width: 320px; height: 640px; padding: 10px;
+    border-radius: 44px; background: #17161c;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, .25);
+  }
+  .movil::before {            /* la "pastilla" de la cámara */
+    content: ""; position: absolute; z-index: 2;
+    top: 19px; left: 50%; transform: translateX(-50%);
+    width: 64px; height: 9px; border-radius: 5px; background: #17161c;
+  }
+  .pantalla {
+    --acento: var(--cliente); --acento-suave: var(--cliente-suave);
+    height: 100%; border-radius: 34px; overflow: hidden;
+    background: #fff;
+    display: flex; flex-direction: column;
+    font-size: 15px; line-height: 1.4;
+  }
+  .conductor .pantalla { --acento: var(--conductor); --acento-suave: var(--conductor-suave); }
+
+  /* ---------- Dentro de cada app ---------- */
+  .app-barra {
+    background: var(--acento); color: #fff;
+    padding: 32px 18px 12px;
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .app-nombre { font-weight: 700; font-size: 16px; }
+  .app-rol { font-size: 12px; opacity: .85; }
+  .app-cuerpo {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 18px;
+    scrollbar-width: none;                 /* como en un móvil: se desliza, pero sin barra a la vista */
+  }
+  .app-cuerpo::-webkit-scrollbar { display: none; }
+  .app-cuerpo h3 { margin: 0 0 10px; font-size: 21px; line-height: 1.2; }
+  .app-cuerpo p { margin: 0 0 12px; }
+  .app-pie {
+    padding: 12px 18px 20px; border-top: 1px solid var(--linea);
+    display: grid; gap: 8px;
+  }
+
+  .boton {
+    font: inherit; font-weight: 600; width: 100%;
+    padding: 13px 14px; border-radius: 12px;
+    border: 2px solid var(--acento); background: var(--acento); color: #fff;
+    cursor: pointer;
+  }
+  .boton.secundario { background: #fff; color: var(--acento); }
+  .boton:disabled {
+    background: #dcdbe3; border-color: #dcdbe3; color: #8b8a96; cursor: not-allowed;
+  }
+
+  .nota { color: var(--suave); font-size: 13.5px; }
+  .aviso { color: #b42318; font-size: 13.5px; font-weight: 600; }
+  .reglas {
+    margin: 0; padding-top: 8px; border-top: 1px solid var(--linea);
+    font-size: 12.5px; color: var(--suave);
+  }
+  .tarjeta {
+    border: 1px solid var(--linea); border-radius: 12px;
+    padding: 12px 14px; margin: 0 0 12px;
+  }
+  .tarjeta dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+  .tarjeta dt { color: var(--suave); font-size: 13px; padding-top: 1px; }
+  .tarjeta dd { margin: 0; font-weight: 600; }
+  .lista { list-style: none; margin: 0 0 12px; padding: 0; }
+  .lista li {
+    display: flex; justify-content: space-between; gap: 10px;
+    padding: 10px 0; border-bottom: 1px solid var(--linea);
+  }
+  .lista li span:last-child { color: var(--acento); font-weight: 600; }
+  .sello {
+    display: inline-block; padding: 5px 12px; border-radius: 999px;
+    background: var(--acento-suave); color: var(--acento);
+    font-size: 13px; font-weight: 700;
+  }
+
+  /* Precio, ganancia y desglose */
+  .precio {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+    padding: 12px 14px; margin: 0 0 10px; border-radius: 12px;
+    background: var(--acento-suave);
+  }
+  .precio span { font-size: 13px; font-weight: 700; color: var(--acento); }
+  .precio strong { font-size: 26px; line-height: 1; white-space: nowrap; }
+  .desglose { list-style: none; margin: 0 0 12px; padding: 0; font-size: 13.5px; color: var(--suave); }
+  .desglose li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 2px; }
+
+  /* Ficha del conductor */
+  .ficha-cabecera { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .avatar {
+    flex: none; width: 46px; height: 46px; border-radius: 50%;
+    background: var(--acento); color: #fff; font-weight: 700;
+    display: grid; place-items: center;
+  }
+  .ficha-nombre { display: block; font-size: 16px; }
+  .ficha-datos { font-size: 13px; color: var(--suave); }
+  .ficha-lista { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+  .ficha-lista li { padding: 7px 0; border-top: 1px solid var(--linea); }
+  .ficha-lista li:last-child { padding-bottom: 0; }
+  .ficha-lista .sello { margin-right: 6px; padding: 3px 9px; font-size: 12px; }
+
+  /* Estrellas de valoración */
+  .estrellas { display: flex; gap: 4px; margin: 0 0 12px; }
+  .estrella {
+    font: inherit; font-size: 30px; line-height: 1;
+    padding: 0 2px; border: 0; background: none; color: #cfced8;
+  }
+  button.estrella { cursor: pointer; }
+  .estrella.llena { color: #f5a524; }
+
+  label, .etiqueta {
+    display: block; margin: 0 0 10px;
+    font-size: 13px; font-weight: 600; color: var(--suave);
+  }
+  .etiqueta { margin-bottom: 0; }
+  select {
+    display: block; width: 100%; margin-top: 5px;
+    font: inherit; font-size: 15px; color: var(--tinta);
+    padding: 8px 10px; border: 1px solid #c9c8d2; border-radius: 10px; background: #fff;
+  }
+  .opciones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 5px 0 7px; }
+  .opcion {
+    font: inherit; font-size: 14px; font-weight: 600;
+    padding: 8px 6px; border-radius: 10px;
+    border: 1.5px solid #c9c8d2; background: #fff; color: var(--tinta);
+    cursor: pointer;
+  }
+  .opcion.elegida { border-color: var(--acento); background: var(--acento); color: #fff; }
+  .opcion:disabled { color: #a3a2ad; background: #f3f2f6; cursor: not-allowed; }
+
+  .interruptor {
+    font: inherit; font-size: 16px; font-weight: 700;
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    padding: 14px; margin: 0 0 12px; border-radius: 14px;
+    border: 1.5px solid #c9c8d2; background: #fff; color: var(--tinta);
+    cursor: pointer;
+  }
+  .pista {
+    position: relative; flex: none;
+    width: 46px; height: 26px; border-radius: 13px; background: #c9c8d2;
+  }
+  .bola {
+    position: absolute; top: 3px; left: 3px;
+    width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  }
+  .interruptor.activo { border-color: var(--acento); }
+  .interruptor.activo .pista { background: var(--acento); }
+  .interruptor.activo .bola { left: 23px; }
+
+  /* Mapa esquemático */
+  .mapa { display: block; width: 100%; height: auto; border-radius: 12px; margin: 0 0 5px; background: #e9e8e2; }
+  .mapa .calles { fill: none; stroke: #fff; stroke-width: 2; }
+  .mapa .parque { fill: #cde6c7; }
+  .mapa .rio { fill: none; stroke: #a9cdee; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .mapa .via { fill: none; stroke: #f5dc98; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+  .mapa .anillo { fill: none; stroke: #efc46f; stroke-width: 4; stroke-linejoin: round; }
+  .mapa .rotulo { font-size: 8.5px; font-weight: 600; fill: #85848f; text-anchor: middle; }
+  .mapa .ruta-base { fill: none; stroke: var(--acento); stroke-opacity: .28; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .mapa .ruta-hecha { fill: none; stroke: var(--acento); stroke-width: 5; stroke-linejoin: round; }
+  .mapa .salida { fill: #fff; stroke: var(--acento); stroke-width: 2.5; }
+  .mapa .pin { fill: #fff; stroke: var(--tinta); stroke-width: 3; }
+  .mapa .pin-caja { fill: var(--tinta); }
+  .mapa .pin-texto { font-size: 10px; font-weight: 700; fill: #fff; text-anchor: middle; }
+  .mapa .marcador { fill: var(--acento); stroke: #fff; stroke-width: 2.5; }
+  .mapa .marcador-texto { font-size: 9px; font-weight: 700; fill: #fff; text-anchor: middle; }
+  .mapa .marcador-rueda { fill: #fff; stroke: var(--acento); stroke-width: 1; }
+  .mapa .halo {
+    fill: var(--acento); opacity: .35;
+    transform-box: fill-box; transform-origin: center;
+    animation: halo 1.6s ease-out infinite;
+  }
+  @keyframes halo { from { transform: scale(1); opacity: .35; } to { transform: scale(2.2); opacity: 0; } }
+  .mapa-pie { margin: 0 0 10px; font-size: 11.5px; color: var(--suave); }
+
+  .fotos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 12px; }
+  .foto {
+    font: inherit; min-height: 100px; padding: 8px;
+    border-radius: 12px; border: 1.5px dashed #b9b8c6;
+    background: #faf9fc; color: var(--suave);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    text-align: center;
+  }
+  button.foto { cursor: pointer; border-color: var(--acento); color: var(--acento); }
+  .foto.hecha {
+    padding: 6px; border-style: solid; border-color: var(--acento);
+    background: var(--acento-suave); color: var(--tinta);
+  }
+  .foto svg { display: block; width: 100%; height: auto; border-radius: 7px; margin-bottom: 3px; }
+  .foto b { font-size: 13.5px; }
+  .foto small { font-size: 12px; }
+  .foto-marca { font-size: 20px; font-weight: 700; line-height: 1.1; }
+
+  .girando {
+    width: 34px; height: 34px; margin: 18px auto; border-radius: 50%;
+    border: 4px solid #e7e6ee; border-top-color: var(--acento);
+    animation: giro 1s linear infinite;
+  }
+  @keyframes giro { to { transform: rotate(360deg); } }
+
+  /* Al cambiar de pantalla, el contenido entra con un movimiento suave */
+  .app-cuerpo.entra, .app-pie.entra { animation: entra .25s ease-out; }
+  @keyframes entra { from { opacity: .6; transform: translateY(8px); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+  /* ---------- Pantallas pequeñas (móvil): una app cada vez, a pantalla completa ---------- */
+  @media (max-width: 760px), (max-height: 520px) {
+    .barra { padding: 8px 14px; }
+    .marca { display: flex; flex-direction: column; line-height: 1.2; }
+    .marca span { margin-left: 0; font-size: 11.5px; }
+    .solo-ancho { display: none; }
+    .cambio {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      /* en ventanas anchas las pestañas no se estiran más que la app (480 px) */
+      padding: 2px max(12px, calc((100% - 480px) / 2)) 8px; background: #1d1c24;
+    }
+    .ayuda {
+      display: block; margin: 0; padding: 0 12px 9px;
+      background: #1d1c24; color: #b9b8c6; font-size: 12px; text-align: center;
+    }
+    .sala { padding: 0; overflow: hidden; align-items: stretch; }
+    .escenario { gap: 0; width: 100%; }
+    .puesto { display: none; width: 100%; max-width: 480px; margin: 0 auto; flex-direction: column; }
+    .escenario[data-activo="cliente"] .puesto.cliente,
+    .escenario[data-activo="conductor"] .puesto.conductor { display: flex; }
+    .puesto h2, .app-barra, .movil::before { display: none; }
+    .movil {
+      flex: 1; min-height: 0; width: 100%; height: auto;
+      display: flex; flex-direction: column;
+      padding: 0; border-radius: 0; background: none; box-shadow: none;
+    }
+    .pantalla { flex: 1; min-height: 0; height: auto; border-radius: 0; font-size: 16px; }
+    .app-cuerpo { padding: 18px 20px; }
+    .app-pie { padding: 12px 20px 16px; }
+    select { font-size: 16px; padding: 11px 10px; }
+    .opcion { font-size: 15px; padding: 11px 6px; }
+    .estrella { font-size: 38px; padding: 0 4px; }
+  }
+  @media (max-height: 520px) { .ayuda { display: none; } }
+</style>
+</head>
+<body>
+
+<header class="barra">
+  <div class="marca">
+    <strong>Scooter Bros</strong>
+    <span>Demo · todo es simulado</span>
+  </div>
+  <button class="reiniciar" id="reiniciar" type="button">↺ Reiniciar<span class="solo-ancho"> demo</span></button>
+</header>
+
+<!-- Solo en pantallas pequeñas: pestañas para pasar de una app a la otra -->
+<nav class="cambio" id="cambio" aria-label="Cambiar de app">
+  <button type="button" class="pestana" data-rol="cliente"><span>Cliente</span><em>te toca</em><i></i></button>
+  <button type="button" class="pestana" data-rol="conductor"><span>Conductor</span><em>te toca</em><i></i></button>
+</nav>
+<p class="ayuda">Haces los dos papeles: cambia de app cuando ponga «te toca».</p>
+
+<main class="sala">
+  <div class="escenario" id="escenario" data-activo="cliente">
+    <section class="puesto cliente">
+      <h2><span>App del cliente</span><em>te toca</em></h2>
+      <div class="movil"><div class="pantalla" id="movil-cliente"></div></div>
+    </section>
+    <section class="puesto conductor">
+      <h2><span>App del conductor</span><em>te toca</em></h2>
+      <div class="movil"><div class="pantalla" id="movil-conductor"></div></div>
+    </section>
+  </div>
+</main>
+
+<script>
+/* =====================================================================
+   SCOOTER BROS · DEMO (todo es simulado)
+   ---------------------------------------------------------------------
+   Cómo funciona, en sencillo:
+   - Hay UNA sola "pizarra" con el punto de la historia en el que estamos
+     (la variable `estado`). Los dos móviles leen esa misma pizarra; por
+     eso lo que pasa en uno se refleja en el otro.
+   - Cada botón apunta algo en la pizarra y, acto seguido, se vuelven a
+     dibujar los dos móviles.
+   ===================================================================== */
+
+/* ---------- 1. VALORES FÁCILES DE CAMBIAR ---------- */
+// OJO: son valores de ejemplo, puestos de relleno. No salen de ningún
+// estudio de mercado. Cambia el número y guarda el archivo; nada más.
+const CONFIG = {
+  // Precio
+  precioBase: 15,             // € fijos por servicio
+  precioPorKm: 1.5,           // € por kilómetro
+  parteDelConductor: 0.7,     // parte del precio que gana el conductor (0.7 = 70 %)
+
+  // Estimaciones
+  factorCalle: 1.3,           // las calles no van en línea recta: distancia recta × 1,3
+  velocidadKmH: 25,           // velocidad media en ciudad, para estimar la duración
+  minutosHastaRecogida: 7,    // minutos que "tarda" el conductor en llegar al coche
+
+  // Ritmo de la demo
+  segundosHastaRecogida: 8,   // lo que dura en pantalla la llegada del conductor
+  segundosDeTrayecto: 10,     // lo que dura en pantalla el trayecto a casa
+  segundosTrasRechazo: 3,     // si el conductor rechaza, la solicitud vuelve a entrar tras esta espera
+};
+
+/* ---------- 2. DATOS DE EJEMPLO ---------- */
+// Sitios de Madrid capital. Las coordenadas (latitud y longitud) son
+// aproximadas: sirven para estimar distancias, no para navegar.
+const DIRECCIONES = [
+  { nombre: 'Plaza de Santa Ana (Centro)',           lat: 40.4146, lon: -3.7010 },
+  { nombre: 'Plaza del Dos de Mayo (Malasaña)',      lat: 40.4270, lon: -3.7040 },
+  { nombre: 'Calle de Ponzano (Chamberí)',           lat: 40.4420, lon: -3.6990 },
+  { nombre: 'Estadio Santiago Bernabéu (Chamartín)', lat: 40.4531, lon: -3.6883 },
+  { nombre: 'Plaza de Castilla (Chamartín)',         lat: 40.4660, lon: -3.6890 },
+  { nombre: 'Las Ventas (Salamanca)',                lat: 40.4322, lon: -3.6633 },
+  { nombre: 'Moncloa (Moncloa-Aravaca)',             lat: 40.4350, lon: -3.7190 },
+  { nombre: 'Barrio del Pilar (Fuencarral)',         lat: 40.4775, lon: -3.7060 },
+  { nombre: 'Mar de Cristal (Hortaleza)',            lat: 40.4700, lon: -3.6385 },
+  { nombre: 'Puente de Vallecas (Vallecas)',         lat: 40.3980, lon: -3.6690 },
+  { nombre: 'Matadero Madrid (Arganzuela)',          lat: 40.3920, lon: -3.6975 },
+  { nombre: 'Oporto (Carabanchel)',                  lat: 40.3890, lon: -3.7310 },
+];
+
+// Conductor de la demo (persona ficticia).
+const CONDUCTOR = {
+  nombre: 'Javier Morales',
+  nombreCorto: 'Javier',
+  iniciales: 'JM',
+  anosCarnet: 12,
+  valoracion: '4,9',
+  servicios: 214,
+  llega: 'en patinete',       // dentro de Madrid capital siempre es patinete;
+  vuelve: 'en patinete',      // el coche de apoyo queda para la segunda fase
+};
+
+const LADOS = ['Frontal', 'Trasera', 'Lado izquierdo', 'Lado derecho'];
+const REGLAS = 'Madrid capital · jueves a sábado, de 21:00 a 03:00';
+
+// Mapa esquemático: medidas del dibujo y referencias de Madrid trazadas
+// a mano alzada (aproximadas; sirven para orientarse, no para navegar).
+const MAPA = {
+  ancho: 264, alto: 200,      // tamaño del dibujo
+  margen: 36,                 // hueco entre la ruta y el borde
+  kmMinimos: 3,               // el mapa nunca enseña menos de 3 km de ancho
+  kmSalidaConductor: 1.2,     // a qué distancia del coche empieza el conductor
+};
+const REFERENCIAS = [
+  { tipo: 'parque', nombre: 'Casa de Campo', rotuloEn: [40.428, -3.752],
+    puntos: [[40.447, -3.778], [40.449, -3.748], [40.432, -3.735], [40.416, -3.731], [40.404, -3.745], [40.410, -3.775]] },
+  { tipo: 'parque', nombre: 'Retiro', rotuloEn: [40.4132, -3.6835],
+    puntos: [[40.4200, -3.6885], [40.4195, -3.6772], [40.4085, -3.6790], [40.4082, -3.6890]] },
+  { tipo: 'rio',
+    puntos: [[40.470, -3.752], [40.452, -3.742], [40.436, -3.731], [40.421, -3.723], [40.410, -3.720],
+             [40.400, -3.713], [40.393, -3.702], [40.387, -3.692], [40.378, -3.683]] },
+  { tipo: 'via', nombre: 'Castellana', rotuloEn: [40.4580, -3.6985],
+    puntos: [[40.4066, -3.6905], [40.4193, -3.6931], [40.4252, -3.6903], [40.4463, -3.6922], [40.4660, -3.6890], [40.4820, -3.6880]] },
+  { tipo: 'via', nombre: 'Gran Vía', rotuloEn: [40.4228, -3.7050],
+    puntos: [[40.4233, -3.7122], [40.4200, -3.7058], [40.4195, -3.6975], [40.4193, -3.6931]] },
+  { tipo: 'via', nombre: 'Alcalá', rotuloEn: [40.4290, -3.6760],
+    puntos: [[40.4169, -3.7035], [40.4193, -3.6931], [40.4200, -3.6887], [40.4322, -3.6633], [40.4400, -3.6400]] },
+  { tipo: 'anillo', nombre: 'M-30', rotuloEn: [40.4440, -3.6545],
+    puntos: [[40.482, -3.688], [40.483, -3.668], [40.458, -3.666], [40.444, -3.662], [40.430, -3.660],
+             [40.421, -3.661], [40.407, -3.666], [40.397, -3.670], [40.386, -3.682], [40.389, -3.696],
+             [40.394, -3.705], [40.400, -3.714], [40.413, -3.722], [40.421, -3.724], [40.436, -3.732],
+             [40.452, -3.743], [40.471, -3.738], [40.474, -3.715], [40.4745, -3.700], [40.482, -3.688]] },
+];
+
+/* ---------- 3. CUENTAS: distancia y precio ---------- */
+function euros(n) { return n.toFixed(2).replace('.', ',') + ' €'; }
+function kms(n) { return n.toFixed(1).replace('.', ',') + ' km'; }
+function capital(texto) { return texto.charAt(0).toUpperCase() + texto.slice(1); }
+
+// Distancia en línea recta entre dos puntos del mapa, en km.
+function distanciaRectaKm(a, b) {
+  const R = 6371, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2
+    + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// Precio = base + km × precio por km. También calcula lo que gana el conductor.
+function calcularPrecio(origen, destino) {
+  const recta = distanciaRectaKm(DIRECCIONES[origen], DIRECCIONES[destino]);
+  const km = Math.round(recta * CONFIG.factorCalle * 10) / 10;            // con un decimal
+  const porDistancia = Math.round(km * CONFIG.precioPorKm * 100) / 100;
+  const total = Math.round((CONFIG.precioBase + porDistancia) * 100) / 100;
+  return {
+    km,
+    base: CONFIG.precioBase,
+    porDistancia,
+    total,
+    minutos: Math.max(1, Math.round(km / CONFIG.velocidadKmH * 60)),
+    ganancia: Math.round(total * CONFIG.parteDelConductor * 100) / 100,
+  };
+}
+
+/* ---------- 4. LA PIZARRA (estado de la historia) ---------- */
+// Fases, en orden: pedir → presupuesto → buscando → asignado → en_camino
+//                  → fotos_antes → trayecto → fotos_despues → final
+function estadoInicial() {
+  return {
+    fase: 'pedir',
+    pedido: { origen: 0, destino: 4, cuando: null },   // cuando: 'ya', '30', '45' o '60'
+    precio: null,               // se calcula al pedir presupuesto y queda cerrado al pagar
+    conductor: { alta: false, disponible: false },
+    solicitudVisible: true,     // se apaga un momento si el conductor rechaza
+    rechazos: 0,
+    progreso: 0,                // de 0 a 1: avance hacia la recogida o del trayecto
+    llegado: false,
+    fotosAntes: [false, false, false, false],
+    fotosDespues: [false, false, false, false],
+    valoracion: 0,              // estrellas que pone el cliente
+    valorado: false,
+  };
+}
+let estado = estadoInicial();
+
+function hayConductorLibre() {
+  return estado.conductor.alta && estado.conductor.disponible;
+}
+// "Ven ya" solo vale si hay un conductor libre; si no, se pasa a reserva.
+function cuandoActual() {
+  const elegido = estado.pedido.cuando;
+  if (elegido === null) return hayConductorLibre() ? 'ya' : '30';
+  if (elegido === 'ya' && !hayConductorLibre()) return '30';
+  return elegido;
+}
+function textoCuando(c) {
+  return c === 'ya' ? 'Ahora (ven ya)' : 'Reserva: en ' + c + ' minutos';
+}
+function todas(fotos) { return fotos.every(Boolean); }
+function cuantas(fotos) { return fotos.filter(Boolean).length; }
+// ¿En qué app está el siguiente paso? 'cliente', 'conductor', null (toca esperar) o 'fin'.
+function turno() {
+  const e = estado;
+  switch (e.fase) {
+    case 'pedir':
+    case 'presupuesto':
+      return 'cliente';
+    case 'buscando':
+      return (e.solicitudVisible || !hayConductorLibre()) ? 'conductor' : null;
+    case 'asignado':
+    case 'fotos_antes':
+    case 'fotos_despues':
+      return 'conductor';
+    case 'en_camino':
+    case 'trayecto':
+      return e.llegado ? 'conductor' : null;
+    case 'final':
+      return e.valorado ? 'fin' : 'cliente';
+  }
+  return null;
+}
+// Minutos que faltan, según lo avanzado del recorrido.
+function restante(minutosTotales) {
+  return Math.max(1, Math.ceil((1 - estado.progreso) * minutosTotales)) + ' min';
+}
+
+/* ---------- 5. PIEZAS PARA DIBUJAR PANTALLAS ---------- */
+function pantalla(rol, { titulo, cuerpo, pie = '' }) {
+  return `
+    <div class="app-barra"><span class="app-nombre">Scooter Bros</span><span class="app-rol">${rol}</span></div>
+    <div class="app-cuerpo"><h3>${titulo}</h3>${cuerpo}</div>
+    ${pie ? `<div class="app-pie">${pie}</div>` : ''}`;
+}
+function boton(texto, accion, { secundario = false, desactivado = false } = {}) {
+  return `<button type="button" class="boton${secundario ? ' secundario' : ''}" data-accion="${accion}"${desactivado ? ' disabled' : ''}>${texto}</button>`;
+}
+function selector(campo) {
+  const opciones = DIRECCIONES.map((d, i) =>
+    `<option value="${i}"${estado.pedido[campo] === i ? ' selected' : ''}>${d.nombre}</option>`).join('');
+  return `<select data-campo="${campo}">${opciones}</select>`;
+}
+function opcionCuando(valor, texto, actual, desactivada = false) {
+  return `<button type="button" class="opcion${actual === valor ? ' elegida' : ''}" data-accion="cuando" data-valor="${valor}"${desactivada ? ' disabled' : ''}>${texto}</button>`;
+}
+function resumenPedido() {
+  const p = estado.pedido;
+  return `<div class="tarjeta"><dl>
+    <dt>Recogida</dt><dd>${DIRECCIONES[p.origen].nombre}</dd>
+    <dt>Destino</dt><dd>${DIRECCIONES[p.destino].nombre}</dd>
+    <dt>Cuándo</dt><dd>${textoCuando(p.cuando)}</dd>
+  </dl></div>`;
+}
+function cajaImporte(texto, importe) {
+  return `<div class="precio"><span>${texto}</span><strong>${euros(importe)}</strong></div>`;
+}
+function textoAvance(textoEnMarcha, textoAlLlegar) {
+  return `<p>${estado.llegado ? textoAlLlegar : textoEnMarcha}</p>`;
+}
+function cuentaAtras(minutosTotales) {
+  return `<b data-restante="${minutosTotales}">${restante(minutosTotales)}</b>`;
+}
+function fichaConductor() {
+  const c = CONDUCTOR;
+  return `<div class="tarjeta">
+    <div class="ficha-cabecera">
+      <span class="avatar">${c.iniciales}</span>
+      <div>
+        <b class="ficha-nombre">${c.nombre}</b>
+        <span class="ficha-datos">★ ${c.valoracion} · ${c.servicios} servicios</span>
+      </div>
+    </div>
+    <ul class="ficha-lista">
+      <li><span class="sello">✓ Verificado</span>DNI y carnet comprobados</li>
+      <li><b>${c.anosCarnet} años</b> de carnet</li>
+      <li><b>Seguro incluido</b></li>
+      <li>Llega <b>${c.llega}</b></li>
+    </ul>
+  </div>`;
+}
+function estrellas(n, pulsables) {
+  let html = '<div class="estrellas">';
+  for (let i = 1; i <= 5; i++) {
+    const clase = 'estrella' + (i <= n ? ' llena' : '');
+    html += pulsables
+      ? `<button type="button" class="${clase}" data-accion="estrella" data-valor="${i}" aria-label="${i} de 5 estrellas">★</button>`
+      : `<span class="${clase}">★</span>`;
+  }
+  return html + '</div>';
+}
+
+/* ----- Mapa esquemático ----- */
+const KM_POR_GRADO = 111.2;
+const RAD = Math.PI / 180;
+
+// Prepara el "encuadre": cómo pasar de un punto de Madrid (latitud, longitud)
+// a un punto del dibujo, de forma que los puntos indicados quepan con margen.
+function crearVista(puntosVisibles) {
+  const latMedia = puntosVisibles.reduce((s, p) => s + p.lat, 0) / puntosVisibles.length;
+  const cosLat = Math.cos(latMedia * RAD);
+  const aKm = (p) => ({ x: p.lon * cosLat * KM_POR_GRADO, y: -p.lat * KM_POR_GRADO });
+  const km = puntosVisibles.map(aKm);
+  const minX = Math.min(...km.map((p) => p.x)), maxX = Math.max(...km.map((p) => p.x));
+  const minY = Math.min(...km.map((p) => p.y)), maxY = Math.max(...km.map((p) => p.y));
+  const kmPorPx = Math.max(
+    (maxX - minX) / (MAPA.ancho - 2 * MAPA.margen),
+    (maxY - minY) / (MAPA.alto - 2 * MAPA.margen),
+    MAPA.kmMinimos / MAPA.ancho);
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  return {
+    kmPorPx, cx, cy,
+    aPx(p) {
+      const k = aKm(p);
+      return { x: MAPA.ancho / 2 + (k.x - cx) / kmPorPx, y: MAPA.alto / 2 + (k.y - cy) / kmPorPx };
+    },
+  };
+}
+
+// Punto donde empieza el conductor: a poco más de 1 km del coche, por el lado contrario al destino.
+function salidaConductor(origen, destino) {
+  const cosLat = Math.cos(origen.lat * RAD);
+  let vx = (origen.lon - destino.lon) * cosLat;
+  let vy = origen.lat - destino.lat;
+  const largo = Math.hypot(vx, vy) || 1;
+  vx /= largo; vy /= largo;
+  const giro = 40 * RAD;
+  const rx = vx * Math.cos(giro) - vy * Math.sin(giro);
+  const ry = vx * Math.sin(giro) + vy * Math.cos(giro);
+  return {
+    lat: origen.lat + ry * MAPA.kmSalidaConductor / KM_POR_GRADO,
+    lon: origen.lon + rx * MAPA.kmSalidaConductor / (KM_POR_GRADO * cosLat),
+  };
+}
+
+// Ruta dibujada entre dos puntos: tres tramos, para que parezca un recorrido por calles.
+function rutaEntre(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  return Math.abs(dy) >= Math.abs(dx)
+    ? [a, { x: a.x, y: a.y + dy * 0.35 }, { x: b.x, y: a.y + dy * 0.65 }, b]
+    : [a, { x: a.x + dx * 0.35, y: a.y }, { x: a.x + dx * 0.65, y: b.y }, b];
+}
+
+// Dónde está el marcador cuando lleva recorrida la parte `t` (de 0 a 1) de la ruta.
+function puntoEnRuta(ruta, t) {
+  const tramos = [];
+  let total = 0;
+  for (let i = 1; i < ruta.length; i++) {
+    const largo = Math.hypot(ruta[i].x - ruta[i - 1].x, ruta[i].y - ruta[i - 1].y);
+    tramos.push(largo);
+    total += largo;
+  }
+  let resto = Math.min(Math.max(t, 0), 1) * total;
+  for (let i = 0; i < tramos.length; i++) {
+    if (resto <= tramos[i] || i === tramos.length - 1) {
+      const parte = tramos[i] === 0 ? 0 : Math.min(resto / tramos[i], 1);
+      return {
+        x: ruta[i].x + (ruta[i + 1].x - ruta[i].x) * parte,
+        y: ruta[i].y + (ruta[i + 1].y - ruta[i].y) * parte,
+      };
+    }
+    resto -= tramos[i];
+  }
+  return ruta[ruta.length - 1];
+}
+
+// Qué se ve en el mapa según el momento: el conductor yendo al coche, o el coche yendo a casa.
+function geometriaMapa() {
+  const origen = DIRECCIONES[estado.pedido.origen];
+  const destino = DIRECCIONES[estado.pedido.destino];
+  const haciaElCoche = estado.fase === 'en_camino';
+  const desde = haciaElCoche ? salidaConductor(origen, destino) : origen;
+  const hasta = haciaElCoche ? origen : destino;
+  const vista = crearVista([desde, hasta]);
+  return { vista, haciaElCoche, ruta: rutaEntre(vista.aPx(desde), vista.aPx(hasta)) };
+}
+
+function trazo(vista, puntos, cerrado) {
+  return 'M' + puntos.map(([lat, lon]) => {
+    const p = vista.aPx({ lat, lon });
+    return p.x.toFixed(1) + ' ' + p.y.toFixed(1);
+  }).join(' L') + (cerrado ? ' Z' : '');
+}
+
+// El fondo: una cuadrícula de calles y las referencias de Madrid.
+function fondoMapa(vista) {
+  const k = vista.kmPorPx;
+  const paso = 0.5 / k >= 22 ? 0.5 : (1 / k >= 22 ? 1 : 2);     // separación entre calles, en km
+  let calles = '';
+  const x0 = vista.cx - (MAPA.ancho / 2) * k, x1 = vista.cx + (MAPA.ancho / 2) * k;
+  for (let x = Math.ceil(x0 / paso) * paso; x <= x1; x += paso) {
+    calles += `M${(MAPA.ancho / 2 + (x - vista.cx) / k).toFixed(1)} 0 V${MAPA.alto} `;
+  }
+  const y0 = vista.cy - (MAPA.alto / 2) * k, y1 = vista.cy + (MAPA.alto / 2) * k;
+  for (let y = Math.ceil(y0 / paso) * paso; y <= y1; y += paso) {
+    calles += `M0 ${(MAPA.alto / 2 + (y - vista.cy) / k).toFixed(1)} H${MAPA.ancho} `;
+  }
+  const formas = REFERENCIAS.map((r) =>
+    `<path class="${r.tipo}" d="${trazo(vista, r.puntos, r.tipo === 'parque')}"/>`).join('');
+  const rotulos = REFERENCIAS.filter((r) => r.nombre).map((r) => {
+    const p = vista.aPx({ lat: r.rotuloEn[0], lon: r.rotuloEn[1] });
+    return `<text class="rotulo" x="${p.x.toFixed(1)}" y="${p.y.toFixed(1)}">${r.nombre}</text>`;
+  }).join('');
+  return `<path class="calles" d="${calles}"/>${formas}${rotulos}`;
+}
+
+function pinMapa(p, texto) {
+  const ancho = texto.length * 5.9 + 14;
+  const x = Math.min(Math.max(p.x - ancho / 2, 3), MAPA.ancho - ancho - 3);
+  const y = p.y - 25;
+  return `<circle class="pin" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5"/>
+    <rect class="pin-caja" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${ancho.toFixed(1)}" height="15" rx="7.5"/>
+    <text class="pin-texto" x="${(x + ancho / 2).toFixed(1)}" y="${(y + 10.7).toFixed(1)}">${texto}</text>`;
+}
+
+function posicionMarcador(p) {
+  return `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`;
+}
+
+// El mapa completo. `rol` es 'cliente' o 'conductor': solo cambian los rótulos.
+function mapa(rol) {
+  const g = geometriaMapa();
+  const linea = 'M' + g.ruta.map((p) => p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join(' L');
+  const fin = g.ruta[g.ruta.length - 1];
+  const rotuloFin = g.haciaElCoche
+    ? (rol === 'cliente' ? 'Tu coche' : 'Recogida')
+    : (rol === 'cliente' ? 'Casa' : 'Destino');
+  // Quien se mueve: el conductor (sus iniciales) o el coche, con los dos dentro.
+  const dentro = g.haciaElCoche
+    ? `<text class="marcador-texto" y="3.2">${CONDUCTOR.iniciales}</text>`
+    : `<path d="M-6.5 2 V-0.8 L-4.6 -1.2 L-2.6 -4 H2.8 L4.8 -1.2 L6.5 -0.6 V2 Z" fill="#fff"/>
+       <circle class="marcador-rueda" cx="-3.5" cy="2.4" r="1.7"/><circle class="marcador-rueda" cx="3.5" cy="2.4" r="1.7"/>`;
+  return `<svg class="mapa" viewBox="0 0 ${MAPA.ancho} ${MAPA.alto}" role="img" aria-label="Mapa esquemático del recorrido">
+      ${fondoMapa(g.vista)}
+      <path class="ruta-base" d="${linea}"/>
+      <path class="ruta-hecha" d="${linea}" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${(1 - estado.progreso).toFixed(3)}" data-ruta/>
+      <circle class="salida" cx="${g.ruta[0].x.toFixed(1)}" cy="${g.ruta[0].y.toFixed(1)}" r="4"/>
+      ${pinMapa(fin, rotuloFin)}
+      <g data-marcador transform="${posicionMarcador(puntoEnRuta(g.ruta, estado.progreso))}">
+        ${estado.llegado ? '' : '<circle class="halo" r="11"/>'}
+        <circle class="marcador" r="11"/>
+        ${dentro}
+      </g>
+    </svg>
+    <p class="mapa-pie">Mapa esquemático · posiciones simuladas</p>`;
+}
+
+// Foto simulada: un dibujo del coche visto desde cada lado.
+function dibujoCoche(i) {
+  const fondo = '<rect width="120" height="70" fill="#232733"/><rect y="56" width="120" height="14" fill="#3a3f4d"/>';
+  const lateral = `
+    <path d="M12 52 L14 40 Q16 36 24 35 L40 33 L52 22 Q55 20 60 20 L82 20 Q88 20 92 24 L100 34 L106 36 Q110 38 110 44 L110 52 Z" fill="#c8ccd6"/>
+    <path d="M45 33 L55 24 L68 24 L68 33 Z M72 24 L84 24 Q87 24 90 27 L95 33 L72 33 Z" fill="#5b6b86"/>
+    <circle cx="34" cy="53" r="8" fill="#111"/><circle cx="34" cy="53" r="3.5" fill="#8a8f9c"/>
+    <circle cx="90" cy="53" r="8" fill="#111"/><circle cx="90" cy="53" r="3.5" fill="#8a8f9c"/>
+    <rect x="11" y="41" width="5" height="3" fill="#ffe9a8"/><rect x="106" y="40" width="4" height="4" fill="#e5484d"/>`;
+  const deFrente = (luces) => `
+    <path d="M38 31 L44 17 Q46 14 50 14 L70 14 Q74 14 76 17 L82 31 Z" fill="#5b6b86"/>
+    <rect x="22" y="28" width="8" height="4" rx="2" fill="#c8ccd6"/><rect x="90" y="28" width="8" height="4" rx="2" fill="#c8ccd6"/>
+    <rect x="32" y="50" width="11" height="10" rx="2" fill="#111"/><rect x="77" y="50" width="11" height="10" rx="2" fill="#111"/>
+    <rect x="28" y="30" width="64" height="25" rx="6" fill="#c8ccd6"/>
+    <rect x="33" y="36" width="13" height="6" rx="3" fill="${luces}"/><rect x="74" y="36" width="13" height="6" rx="3" fill="${luces}"/>
+    <rect x="51" y="45" width="18" height="6" rx="1" fill="#fff"/>`;
+  const dentro = [
+    deFrente('#ffe9a8') + '<rect x="50" y="36" width="20" height="6" rx="2" fill="#6d7280"/>',   // frontal
+    deFrente('#e5484d'),                                                                          // trasera
+    lateral,                                                                                      // lado izquierdo
+    `<g transform="translate(120 0) scale(-1 1)">${lateral}</g>`,                                 // lado derecho
+  ][i];
+  return `<svg viewBox="0 0 120 70" role="img" aria-label="Foto simulada: ${LADOS[i]}">${fondo}${dentro}</svg>`;
+}
+// Las cuatro fotos. En el móvil del conductor se pueden tocar; en el del cliente solo se ven.
+function rejillaFotos(momento, pulsable) {
+  const fotos = momento === 'antes' ? estado.fotosAntes : estado.fotosDespues;
+  return `<div class="fotos">` + LADOS.map((lado, i) => {
+    const hecha = fotos[i];
+    const dentro = hecha
+      ? `${dibujoCoche(i)}<b>${lado} ✓</b>`
+      : `<span class="foto-marca">+</span><b>${lado}</b><small>${pulsable ? 'Toca para hacerla' : 'Pendiente'}</small>`;
+    return pulsable && !hecha
+      ? `<button type="button" class="foto" data-accion="foto" data-valor="${momento}:${i}">${dentro}</button>`
+      : `<div class="foto${hecha ? ' hecha' : ''}">${dentro}</div>`;
+  }).join('') + `</div>`;
+}
+
+/* ---------- 6. PANTALLAS DEL CLIENTE ---------- */
+function pantallaCliente() {
+  const e = estado;
+  const precio = e.precio;
+  switch (e.fase) {
+
+    case 'pedir': {
+      const libre = hayConductorLibre();
+      const cuando = cuandoActual();
+      const mismoSitio = e.pedido.origen === e.pedido.destino;
+      return pantalla('Cliente', {
+        titulo: 'Pide un conductor',
+        cuerpo: `
+          <p class="nota">Te llevamos a casa en tu coche.</p>
+          <label>¿Dónde está el coche?${selector('origen')}</label>
+          <label>¿A dónde vamos?${selector('destino')}</label>
+          <span class="etiqueta">¿Cuándo?</span>
+          <div class="opciones">
+            ${opcionCuando('ya', 'Ven ya', cuando, !libre)}
+            ${opcionCuando('30', 'En 30 min', cuando)}
+            ${opcionCuando('45', 'En 45 min', cuando)}
+            ${opcionCuando('60', 'En 60 min', cuando)}
+          </div>
+          <p class="nota">${libre
+            ? 'Hay un conductor libre ahora mismo.'
+            : 'Ahora no hay conductores libres: puedes reservar con 30-60 minutos.'}</p>
+          ${mismoSitio ? '<p class="aviso">La recogida y el destino no pueden ser el mismo sitio.</p>' : ''}
+          <p class="reglas">${REGLAS}. Tú vas siempre en el coche.</p>`,
+        pie: boton('Ver presupuesto', 'verPresupuesto', { desactivado: mismoSitio }),
+      });
+    }
+
+    case 'presupuesto':
+      return pantalla('Cliente', {
+        titulo: 'Tu presupuesto',
+        cuerpo: resumenPedido()
+          + cajaImporte('Precio cerrado', precio.total)
+          + `<ul class="desglose">
+               <li><span>Base</span><span>${euros(precio.base)}</span></li>
+               <li><span>${kms(precio.km)} × ${euros(CONFIG.precioPorKm)}/km</span><span>${euros(precio.porDistancia)}</span></li>
+             </ul>
+             <p class="nota">Trayecto estimado: ${precio.minutos} min. Seguro incluido. Una vez confirmado, el precio no cambia.</p>`,
+        pie: boton('Confirmar y pagar', 'pagar') + boton('Cambiar el pedido', 'cambiarPedido', { secundario: true }),
+      });
+
+    case 'buscando':
+      return pantalla('Cliente', {
+        titulo: 'Buscando conductor',
+        cuerpo: `
+          <p>Pago autorizado (simulado). Precio cerrado: <b>${euros(precio.total)}</b>.</p>
+          <p class="nota">Estamos avisando a un conductor.</p>
+          <div class="girando"></div>
+          ${e.rechazos > 0 ? '<p class="nota">Un conductor no ha podido aceptar. Buscando otro…</p>' : ''}`,
+      });
+
+    case 'asignado':
+      return pantalla('Cliente', {
+        titulo: 'Conductor asignado',
+        cuerpo: fichaConductor()
+          + `<p>${e.pedido.cuando === 'ya'
+              ? CONDUCTOR.nombreCorto + ' se está preparando para salir.'
+              : 'Reserva confirmada para dentro de ' + e.pedido.cuando + ' minutos.'}</p>`
+          + (e.pedido.cuando === 'ya' ? '' : '<p class="nota">En la demo, la espera de la reserva se salta.</p>'),
+      });
+
+    case 'en_camino':
+      return pantalla('Cliente', {
+        titulo: 'Tu conductor está en camino',
+        cuerpo: `<p><b>${CONDUCTOR.nombre}</b> · ★ ${CONDUCTOR.valoracion} · llega ${CONDUCTOR.llega}</p>`
+          + textoAvance('Llega en ' + cuentaAtras(CONFIG.minutosHastaRecogida) + '.', CONDUCTOR.nombreCorto + ' ha llegado a tu coche.')
+          + mapa('cliente'),
+      });
+
+    case 'fotos_antes':
+      return pantalla('Cliente', {
+        titulo: 'Fotos antes de salir',
+        cuerpo: `<p>${CONDUCTOR.nombreCorto} fotografía tu coche por los cuatro lados antes de arrancar.</p>`
+          + rejillaFotos('antes', false)
+          + `<p class="nota">${cuantas(e.fotosAntes)} de 4 fotos hechas.</p>`,
+      });
+
+    case 'trayecto':
+      return pantalla('Cliente', {
+        titulo: 'De camino a casa',
+        cuerpo: `<p>Vas de copiloto en tu propio coche. Conduce ${CONDUCTOR.nombreCorto}.</p>`
+          + textoAvance('Llegada en ' + cuentaAtras(precio.minutos) + '.', 'Habéis llegado al destino.')
+          + mapa('cliente')
+          + `<p class="nota">Precio cerrado: ${euros(precio.total)}.</p>`,
+      });
+
+    case 'fotos_despues':
+      return pantalla('Cliente', {
+        titulo: 'Fotos al llegar',
+        cuerpo: `<p>${CONDUCTOR.nombreCorto} repite las fotos para dejar constancia de cómo queda el coche.</p>`
+          + rejillaFotos('despues', false)
+          + `<p class="nota">${cuantas(e.fotosDespues)} de 4 fotos hechas.</p>`,
+      });
+
+    case 'final':
+      return pantalla('Cliente', {
+        titulo: e.valorado ? '¡Gracias!' : 'Ya estás en casa',
+        cuerpo: `<div class="tarjeta"><dl>
+              <dt>Recogida</dt><dd>${DIRECCIONES[e.pedido.origen].nombre}</dd>
+              <dt>Destino</dt><dd>${DIRECCIONES[e.pedido.destino].nombre}</dd>
+              <dt>Trayecto</dt><dd>${kms(precio.km)}</dd>
+              <dt>Conductor</dt><dd>${CONDUCTOR.nombre}</dd>
+            </dl></div>`
+          + cajaImporte('Cobrado', precio.total)
+          + `<p class="nota">Pago simulado. Es el mismo precio que confirmaste.</p>`
+          + (e.valorado
+              ? `<p>Has valorado a ${CONDUCTOR.nombreCorto}:</p>` + estrellas(e.valoracion, false)
+              : `<p>¿Qué tal ha ido? Valora a ${CONDUCTOR.nombreCorto}:</p>` + estrellas(e.valoracion, true)),
+        pie: e.valorado ? '' : boton('Enviar valoración', 'enviarValoracion', { desactivado: e.valoracion === 0 }),
+      });
+  }
+  return '';
+}
+
+/* ---------- 7. PANTALLAS DEL CONDUCTOR ---------- */
+function pantallaConductor() {
+  const e = estado;
+  const precio = e.precio;
+
+  // Antes de nada, el conductor tiene que estar dado de alta.
+  if (!e.conductor.alta) {
+    return pantalla('Conductor', {
+      titulo: 'Alta de conductor',
+      cuerpo: `
+        <p class="nota">${CONDUCTOR.nombre} · documentos para conducir con Scooter Bros.</p>
+        <ul class="lista">
+          <li><span>DNI</span><span>Subido ✓</span></li>
+          <li><span>Carnet de conducir</span><span>Subido ✓</span></li>
+        </ul>
+        <p><span class="sello">✓ Verificado</span></p>
+        <p class="nota">DNI y carnet comprobados. Ya puedes recibir solicitudes.</p>`,
+      pie: boton('Entrar', 'altaHecha'),
+    });
+  }
+
+  switch (e.fase) {
+
+    case 'pedir':
+    case 'presupuesto':
+      return conductorInicio();
+
+    case 'buscando':
+      if (!(e.conductor.disponible && e.solicitudVisible)) return conductorInicio();
+      return pantalla('Conductor', {
+        titulo: 'Nueva solicitud',
+        cuerpo: resumenPedido()
+          + cajaImporte('Ganas', precio.ganancia)
+          + `<ul class="desglose">
+               <li><span>Trayecto</span><span>${kms(precio.km)} · ${precio.minutos} min</span></li>
+               <li><span>Vuelta</span><span>${capital(CONDUCTOR.vuelve)}</span></li>
+             </ul>`,
+        pie: boton('Aceptar', 'aceptar') + boton('Rechazar', 'rechazar', { secundario: true }),
+      });
+
+    case 'asignado':
+      return pantalla('Conductor', {
+        titulo: 'Servicio aceptado',
+        cuerpo: resumenPedido()
+          + `<p>Ganas <b>${euros(precio.ganancia)}</b> y vuelves ${CONDUCTOR.vuelve}.</p>
+             <p class="nota">Cuando salgas, el cliente verá cómo te acercas.</p>`,
+        pie: boton('Salir hacia la recogida', 'salir'),
+      });
+
+    case 'en_camino':
+      return pantalla('Conductor', {
+        titulo: 'Hacia la recogida',
+        cuerpo: `<p>Recogida: <b>${DIRECCIONES[e.pedido.origen].nombre}</b></p>`
+          + textoAvance('Llegas en ' + cuentaAtras(CONFIG.minutosHastaRecogida) + '.', 'Has llegado al punto de recogida.')
+          + mapa('conductor'),
+        pie: boton('He llegado', 'heLlegado', { desactivado: !e.llegado }),
+      });
+
+    case 'fotos_antes':
+      return pantalla('Conductor', {
+        titulo: 'Fotos antes de salir',
+        cuerpo: `<p>Fotografía el coche por los cuatro lados.</p>` + rejillaFotos('antes', true),
+        pie: boton('Iniciar trayecto', 'iniciarTrayecto', { desactivado: !todas(e.fotosAntes) }),
+      });
+
+    case 'trayecto':
+      return pantalla('Conductor', {
+        titulo: 'En trayecto',
+        cuerpo: `<p>Destino: <b>${DIRECCIONES[e.pedido.destino].nombre}</b></p>
+          <p class="nota">Conduces el coche del cliente, que va de copiloto.</p>`
+          + textoAvance('Llegada en ' + cuentaAtras(precio.minutos) + '.', 'Has llegado al destino.')
+          + mapa('conductor'),
+        pie: boton('Finalizar trayecto', 'finalizar', { desactivado: !e.llegado }),
+      });
+
+    case 'fotos_despues':
+      return pantalla('Conductor', {
+        titulo: 'Fotos al llegar',
+        cuerpo: `<p>Repite las fotos para dejar constancia de cómo queda el coche.</p>` + rejillaFotos('despues', true),
+        pie: boton('Cerrar servicio', 'cerrar', { desactivado: !todas(e.fotosDespues) }),
+      });
+
+    case 'final':
+      return pantalla('Conductor', {
+        titulo: 'Servicio terminado',
+        cuerpo: cajaImporte('Has ganado', precio.ganancia)
+          + `<p class="nota">El ${Math.round(CONFIG.parteDelConductor * 100)} % del precio cerrado (${euros(precio.total)}).</p>
+             <div class="tarjeta"><dl>
+               <dt>Trayecto</dt><dd>${kms(precio.km)}</dd>
+               <dt>Vuelta</dt><dd>${capital(CONDUCTOR.vuelve)}, desde ${DIRECCIONES[e.pedido.destino].nombre}</dd>
+             </dl></div>`
+          + (e.valorado
+              ? `<p>Valoración del cliente:</p>` + estrellas(e.valoracion, false)
+              : `<p class="nota">Valoración del cliente: pendiente.</p>`),
+      });
+  }
+  return '';
+}
+
+function conductorInicio() {
+  const on = estado.conductor.disponible;
+  return pantalla('Conductor', {
+    titulo: 'Hola, ' + CONDUCTOR.nombreCorto,
+    cuerpo: `
+      <button type="button" class="interruptor${on ? ' activo' : ''}" data-accion="cambiarDisponible" role="switch" aria-checked="${on}">
+        <span class="pista"><span class="bola"></span></span>
+        <span>${on ? 'Disponible' : 'No disponible'}</span>
+      </button>
+      <p class="nota">${on
+        ? 'Esperando solicitudes…'
+        : 'No recibes solicitudes. Ponte disponible para empezar.'}</p>
+      <p class="reglas">Servicio: ${REGLAS}.</p>`,
+  });
+}
+
+/* ---------- 8. QUÉ HACE CADA BOTÓN ---------- */
+// Cada acción comprueba que estamos en el punto correcto de la historia antes de cambiar nada.
+const ACCIONES = {
+  // Cliente
+  cuando(valor) {
+    if (estado.fase === 'pedir') estado.pedido.cuando = valor;
+  },
+  verPresupuesto() {
+    if (estado.fase !== 'pedir' || estado.pedido.origen === estado.pedido.destino) return;
+    estado.pedido.cuando = cuandoActual();
+    estado.precio = calcularPrecio(estado.pedido.origen, estado.pedido.destino);
+    estado.fase = 'presupuesto';
+  },
+  cambiarPedido() {
+    if (estado.fase !== 'presupuesto') return;
+    estado.precio = null;
+    estado.fase = 'pedir';
+  },
+  pagar() {
+    // A partir de aquí el precio queda cerrado: ya no se vuelve a calcular.
+    if (estado.fase !== 'presupuesto') return;
+    estado.fase = 'buscando';
+    estado.solicitudVisible = true;
+  },
+  estrella(valor) {
+    if (estado.fase === 'final' && !estado.valorado) estado.valoracion = Number(valor);
+  },
+  enviarValoracion() {
+    if (estado.fase === 'final' && estado.valoracion > 0) estado.valorado = true;
+  },
+
+  // Conductor
+  altaHecha() {
+    estado.conductor.alta = true;
+  },
+  cambiarDisponible() {
+    estado.conductor.disponible = !estado.conductor.disponible;
+  },
+  aceptar() {
+    if (estado.fase === 'buscando') estado.fase = 'asignado';
+  },
+  rechazar() {
+    if (estado.fase !== 'buscando') return;
+    estado.solicitudVisible = false;
+    estado.rechazos += 1;
+    // En la demo solo hay un conductor: tras una pausa, la solicitud le vuelve a entrar.
+    despues(CONFIG.segundosTrasRechazo * 1000, () => {
+      estado.solicitudVisible = true;
+      pintar();
+    });
+  },
+  salir() {
+    if (estado.fase !== 'asignado') return;
+    estado.fase = 'en_camino';
+    iniciarAvance(CONFIG.segundosHastaRecogida);
+  },
+  heLlegado() {
+    if (estado.fase === 'en_camino' && estado.llegado) estado.fase = 'fotos_antes';
+  },
+  foto(valor) {
+    const [momento, i] = valor.split(':');
+    if (momento === 'antes' && estado.fase === 'fotos_antes') estado.fotosAntes[Number(i)] = true;
+    if (momento === 'despues' && estado.fase === 'fotos_despues') estado.fotosDespues[Number(i)] = true;
+  },
+  iniciarTrayecto() {
+    if (estado.fase !== 'fotos_antes' || !todas(estado.fotosAntes)) return;
+    estado.fase = 'trayecto';
+    iniciarAvance(CONFIG.segundosDeTrayecto);
+  },
+  finalizar() {
+    if (estado.fase === 'trayecto' && estado.llegado) estado.fase = 'fotos_despues';
+  },
+  cerrar() {
+    if (estado.fase === 'fotos_despues' && todas(estado.fotosDespues)) estado.fase = 'final';
+  },
+};
+
+/* ---------- 9. EL MOTOR: dibujar, relojes y clics ---------- */
+const ultimoDibujo = {};
+
+function pintarMovil(id, html) {
+  if (ultimoDibujo[id] === html) return;          // nada nuevo que dibujar
+  ultimoDibujo[id] = html;
+  const el = document.getElementById(id);
+  const titulo = el.querySelector('h3');
+  const cuerpo = el.querySelector('.app-cuerpo');
+  const tituloAntes = titulo ? titulo.textContent : null;
+  const scroll = cuerpo ? cuerpo.scrollTop : 0;
+  const campoConFoco = document.activeElement && el.contains(document.activeElement)
+    ? document.activeElement.getAttribute('data-campo') : null;
+
+  el.innerHTML = html;
+
+  // Si seguimos en la misma pantalla, se conserva la posición y el campo activo.
+  const tituloNuevo = el.querySelector('h3');
+  if (tituloNuevo && tituloNuevo.textContent === tituloAntes) {
+    const cuerpoNuevo = el.querySelector('.app-cuerpo');
+    if (cuerpoNuevo) cuerpoNuevo.scrollTop = scroll;
+    if (campoConFoco) {
+      const campo = el.querySelector('[data-campo="' + campoConFoco + '"]');
+      if (campo) campo.focus();
+    }
+  } else if (tituloAntes !== null) {
+    // Pantalla nueva: entra con un movimiento suave, para que se note el cambio.
+    el.querySelectorAll('.app-cuerpo, .app-pie').forEach((parte) => parte.classList.add('entra'));
+  }
+}
+
+// En pantallas pequeñas se ve una sola app cada vez; aquí se apunta cuál.
+const ROLES = ['cliente', 'conductor'];
+const esMovil = window.matchMedia('(max-width: 760px), (max-height: 520px)');
+function vistaInicial() {
+  return { activo: 'cliente', visto: { cliente: null, conductor: null } };
+}
+let vista = vistaInicial();
+
+function tituloDe(html) {
+  const trozo = html.match(/<h3>(.*?)<\/h3>/);
+  return trozo ? trozo[1] : '';
+}
+
+// Marca en qué app «te toca» y, en móvil, si hay algo nuevo en la app que no se está viendo.
+function pintarGuia(titulos) {
+  const toca = turno();
+  ROLES.forEach((rol) => {
+    const aLaVista = rol === vista.activo || !esMovil.matches;
+    if (aLaVista || vista.visto[rol] === null) vista.visto[rol] = titulos[rol];
+    const pestana = document.querySelector('.pestana[data-rol="' + rol + '"]');
+    pestana.classList.toggle('activa', rol === vista.activo);
+    pestana.classList.toggle('toca', rol === toca);
+    pestana.classList.toggle('novedad', rol !== toca && titulos[rol] !== vista.visto[rol]);
+    pestana.setAttribute('aria-pressed', rol === vista.activo ? 'true' : 'false');
+    document.querySelector('.puesto.' + rol).classList.toggle('toca', rol === toca);
+  });
+  document.getElementById('escenario').setAttribute('data-activo', vista.activo);
+  document.body.classList.toggle('fin', toca === 'fin');
+}
+
+function pintar() {
+  const html = { cliente: pantallaCliente(), conductor: pantallaConductor() };
+  pintarMovil('movil-cliente', html.cliente);
+  pintarMovil('movil-conductor', html.conductor);
+  pintarGuia({ cliente: tituloDe(html.cliente), conductor: tituloDe(html.conductor) });
+}
+
+// Relojes: se apuntan todos para poder pararlos al reiniciar.
+let esperas = [];
+let relojAvance = null;
+
+function despues(ms, tarea) {
+  esperas.push(setTimeout(tarea, ms));
+}
+function pararAvance() {
+  if (relojAvance !== null) clearInterval(relojAvance);
+  relojAvance = null;
+}
+// GPS simulado: hace avanzar `progreso` de 0 a 1 en los segundos indicados.
+function iniciarAvance(segundos) {
+  pararAvance();
+  estado.progreso = 0;
+  estado.llegado = false;
+  const inicio = Date.now();
+  const ruta = geometriaMapa().ruta;
+  relojAvance = setInterval(() => {
+    estado.progreso = Math.min(1, (Date.now() - inicio) / (segundos * 1000));
+    if (estado.progreso >= 1) {
+      pararAvance();
+      estado.llegado = true;
+      pintar();
+    } else {
+      // Mientras avanza solo se retocan el marcador, la ruta recorrida y los minutos,
+      // sin redibujar la pantalla entera.
+      const lugar = posicionMarcador(puntoEnRuta(ruta, estado.progreso));
+      const recorrido = (1 - estado.progreso).toFixed(3);
+      document.querySelectorAll('[data-marcador]').forEach((el) => { el.setAttribute('transform', lugar); });
+      document.querySelectorAll('[data-ruta]').forEach((el) => { el.setAttribute('stroke-dashoffset', recorrido); });
+      document.querySelectorAll('[data-restante]').forEach((el) => {
+        el.textContent = restante(Number(el.getAttribute('data-restante')));
+      });
+    }
+  }, 40);
+}
+
+// Pequeña pausa tras cada botón para que un doble clic no se salte una pantalla.
+const SIN_PAUSA = ['foto', 'cuando', 'estrella'];
+let pausaHasta = 0;
+
+function ejecutar(nombre, valor) {
+  if (!ACCIONES[nombre] || Date.now() < pausaHasta) return;
+  ACCIONES[nombre](valor);
+  if (!SIN_PAUSA.includes(nombre)) pausaHasta = Date.now() + 400;
+  pintar();
+}
+
+function reiniciar() {
+  pararAvance();
+  esperas.forEach(clearTimeout);
+  esperas = [];
+  pausaHasta = 0;
+  estado = estadoInicial();
+  vista = vistaInicial();
+  pintar();
+}
+
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-accion]');
+  if (b && !b.disabled) ejecutar(b.getAttribute('data-accion'), b.getAttribute('data-valor'));
+});
+document.addEventListener('change', (ev) => {
+  const campo = ev.target.getAttribute && ev.target.getAttribute('data-campo');
+  if (!campo || estado.fase !== 'pedir') return;
+  estado.pedido[campo] = Number(ev.target.value);
+  pintar();
+});
+document.getElementById('reiniciar').addEventListener('click', reiniciar);
+// Pestañas del móvil: cambian la app que se ve, sin tocar la historia.
+document.getElementById('cambio').addEventListener('click', (ev) => {
+  const pestana = ev.target.closest('[data-rol]');
+  if (!pestana) return;
+  vista.activo = pestana.getAttribute('data-rol');
+  pintar();
+});
+
+// En el portátil: ajusta el tamaño de los dos móviles a la ventana, para que siempre
+// quepan enteros. En un móvil de verdad no hace falta: la app ocupa toda la pantalla.
+function ajustarTamano() {
+  const escenario = document.getElementById('escenario');
+  if (esMovil.matches) {
+    escenario.style.zoom = '';
+    return;
+  }
+  const barra = document.querySelector('.barra').offsetHeight;
+  const porAlto = (window.innerHeight - barra - 28) / 680;   // 680 = alto del móvil + su rótulo
+  const porAncho = (window.innerWidth - 40) / 712;           // 712 = dos móviles + separación
+  const escala = Math.max(0.5, Math.min(1.6, porAlto, porAncho));
+  escenario.style.zoom = escala;
+}
+window.addEventListener('resize', () => {
+  ajustarTamano();
+  pintar();
+});
+
+ajustarTamano();
+pintar();
+</script>
+</body>
+</html>
