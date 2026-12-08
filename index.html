@@ -307,11 +307,20 @@
   .avance b { color: var(--acento); font-size: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .avance.llegado { background: #e2f5ea; color: var(--bien); }
 
-  /* Mapa esquemático */
+  /* Mapa: el real (trozos de OpenStreetMap) y, si no hay internet, el esquemático */
   .mapa {
     display: block; width: 100%; height: auto; border-radius: 14px; margin: 0 0 5px;
     background: #eceef3; box-shadow: 0 1px 3px rgba(23, 23, 31, .12);
   }
+  .mapa .tierra { fill: #f2efe9; }
+  .mapa [data-teselas] { opacity: .86; }      /* el mapa real, un poco apagado: así destacan el coche y la ruta */
+  .mapa .credito {
+    font-size: 6.5px; font-weight: 600; fill: #3d3e4d; text-anchor: end;
+    paint-order: stroke; stroke: rgba(255, 255, 255, .9); stroke-width: 2.5px; stroke-linejoin: round;
+  }
+  .mapa .ruta-borde { fill: none; stroke: #fff; stroke-opacity: .9; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+  .mapa .ruta-borde.fino { stroke-width: 6.5; }
+  .mapa.real .ruta-base { stroke-opacity: .45; }
   .mapa .calles { fill: none; stroke: #fff; stroke-width: 2; }
   .mapa .parque { fill: #cfe7c8; }
   .mapa .rio { fill: none; stroke: #a9cfee; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
@@ -340,7 +349,8 @@
   }
   .mapa .halo.gps { fill: var(--gps); }
   @keyframes halo { from { transform: scale(1); opacity: .35; } to { transform: scale(2.2); opacity: 0; } }
-  .mapa-pie { margin: 0 0 10px; font-size: 11.5px; color: var(--suave); }
+  .mapa-pie { margin: 0 0 8px; font-size: 11.5px; color: var(--suave); }
+  .mapa-pie a { color: inherit; }
 
   /* El mapa para elegir destino es un botón grande: se toca el punto al que se va */
   .mapa-boton {
@@ -350,10 +360,22 @@
   }
   .mapa-boton .mapa { margin: 0; }
   .mapa-pista {
-    position: absolute; left: 50%; bottom: 9px; transform: translateX(-50%);
+    position: absolute; left: 50%; bottom: 15px; transform: translateX(-50%);
     padding: 6px 12px; border-radius: 999px; white-space: nowrap;
     background: rgba(23, 23, 31, .9); color: #fff; font-size: 12.5px; font-weight: 700;
     pointer-events: none;
+  }
+  /* Aviso sobre el GPS, arriba del mapa: «Estás fuera de Madrid · viaje simulado» */
+  .mapa-nota {
+    position: absolute; left: 8px; top: 8px; max-width: calc(100% - 16px);
+    padding: 4px 10px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: rgba(255, 255, 255, .94); color: var(--tinta); font-size: 11.5px; font-weight: 700;
+    box-shadow: 0 1px 4px rgba(23, 23, 31, .25);
+    pointer-events: none;
+  }
+  .mapa-nota::before {
+    content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px;
+    border-radius: 50%; background: var(--gps);
   }
 
   .fotos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 12px; }
@@ -433,7 +455,7 @@
     </span>
     <div class="marca-texto">
       <strong>Scooter Bros</strong>
-      <span>Demo · todo es simulado</span>
+      <span>Demo · pedido y pago simulados</span>
     </div>
   </div>
   <button class="reiniciar" id="reiniciar" type="button">↺ Reiniciar<span class="solo-ancho"> demo</span></button>
@@ -486,6 +508,10 @@ const CONFIG = {
   minutosHastaRecogida: 7,    // minutos que "tarda" el conductor en llegar al coche
   kmMinimosDeTrayecto: 0.5,   // un destino más cerca que esto no se acepta
 
+  // Zona de servicio. «Madrid capital» se aproxima así: a menos de estos km de la
+  // Puerta del Sol. Es una regla sencilla para la demo, no el límite real del municipio.
+  radioServicioKm: 10,
+
   // Ritmo de la demo
   segundosHastaRecogida: 8,   // lo que dura en pantalla la llegada del conductor
   segundosDeTrayecto: 10,     // lo que dura en pantalla el trayecto a casa
@@ -493,9 +519,24 @@ const CONFIG = {
 };
 
 /* ---------- 2. DATOS DE EJEMPLO ---------- */
-// GPS simulado: dónde "están" el cliente y su coche al abrir la app.
-// En la app de verdad lo daría el GPS del móvil; aquí es un punto fijo de ejemplo.
-const UBICACION_GPS = { nombre: 'Plaza de Santa Ana (Centro)', lat: 40.4146, lon: -3.7010 };
+// Dónde están el cliente y su coche lo dice el GPS del móvil. Si no se puede usar
+// (no hay permiso, o el móvil está fuera de Madrid), el viaje se simula desde este punto fijo.
+const UBICACION_SIMULADA = { nombre: 'Plaza de Santa Ana (Centro)', lat: 40.4146, lon: -3.7010 };
+const PUERTA_DEL_SOL = { lat: 40.4169, lon: -3.7035 };
+
+// Lo que se sabe del GPS: 'buscando' (aún no ha contestado), 'real' (se usa la ubicación
+// de verdad, guardada en `punto`), 'fuera' (el móvil no está en Madrid) o 'sin_acceso'.
+// La ubicación no se guarda ni se envía a ningún sitio: solo se usa para dibujar esta pantalla.
+let gps = { estado: 'buscando', punto: null };
+
+// Mapa real: se enciende al comprobar que llegan los trozos de mapa de OpenStreetMap.
+// Mientras no lleguen (por ejemplo, sin internet) se dibuja el mapa esquemático.
+let mapaReal = false;
+const TESELA = {
+  lado: 256,                  // cada trozo de mapa mide 256 × 256 puntos
+  zoomMax: 18,
+  url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+};
 
 // Sitios conocidos de Madrid capital. Sirven para poner nombre al punto que
 // el cliente toca en el mapa («Cerca de…»). Las coordenadas (latitud y
@@ -573,8 +614,9 @@ const MAPA = {
   margen: 36,                 // hueco entre la ruta y el borde
   kmMinimos: 3,               // el mapa nunca enseña menos de 3 km de ancho
   kmSalidaConductor: 1.2,     // a qué distancia del coche empieza el conductor
-  // Mapa para elegir destino: enseña siempre la misma zona de Madrid.
-  elegir: { alto: 150, kmPorPx: 0.062, centro: { lat: 40.431, lon: -3.6875 } },
+  // Mapa para elegir destino: enseña el centro de Madrid. Si el coche cae fuera o muy
+  // pegado al borde (a menos de `margen`), el mapa se corre lo justo para que entre.
+  elegir: { alto: 150, kmPorPx: 0.062, margen: 24, centro: { lat: 40.431, lon: -3.6875 } },
 };
 const REFERENCIAS = [
   { tipo: 'parque', nombre: 'Casa de Campo', rotuloEn: [40.428, -3.752],
@@ -663,9 +705,9 @@ function calcularPrecio(origen, destino) {
 function estadoInicial() {
   return {
     fase: 'pedir',
-    // origen: lo da el GPS (simulado). destino: el punto que el cliente toca en el mapa.
+    // origen: lo da el GPS (o el punto simulado). destino: el punto que el cliente toca en el mapa.
     // cuando: 'ya', '30', '45' o '60'.
-    pedido: { origen: UBICACION_GPS, destino: null, cuando: null },
+    pedido: { origen: origenActual(), destino: null, cuando: null },
     precio: null,               // se calcula al pedir presupuesto y queda cerrado al pagar
     conductor: { alta: false, disponible: false },
     solicitudVisible: true,     // se apaga un momento si el conductor rechaza
@@ -677,6 +719,10 @@ function estadoInicial() {
     valoracion: 0,              // estrellas que pone el cliente
     valorado: false,
   };
+}
+// De dónde sale el viaje: la ubicación real si el GPS la ha dado y está en Madrid; si no, la simulada.
+function origenActual() {
+  return gps.estado === 'real' ? gps.punto : UBICACION_SIMULADA;
 }
 let estado = estadoInicial();
 
@@ -796,28 +842,41 @@ function estrellas(n, pulsables) {
   return html + '</div>';
 }
 
-/* ----- Mapa esquemático ----- */
+/* ----- Mapa ----- */
 const KM_POR_GRADO = 111.2;
+const KM_ECUADOR = 40075;               // vuelta completa a la Tierra por el ecuador
 const RAD = Math.PI / 180;
+
+// La forma de "aplanar" la Tierra que usan los mapas de internet (Mercator). Usamos la
+// misma para que nuestros dibujos caigan justo encima de los trozos de mapa real.
+// Devuelven la posición en el mapamundi, de 0 (izquierda / arriba) a 1 (derecha / abajo).
+function mercatorX(lon) { return (lon + 180) / 360; }
+function mercatorY(lat) {
+  const s = Math.sin(lat * RAD);
+  return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+}
+function latitudDe(y) { return Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD; }
 
 // Un "encuadre": cómo pasar de un punto de Madrid (latitud, longitud) a un punto
 // del dibujo (aPx) y al revés (aGeo). Se define por su centro y su escala.
 function vistaCon(centro, kmPorPx, ancho, alto) {
-  const cosLat = Math.cos(centro.lat * RAD);
-  const cx = centro.lon * cosLat * KM_POR_GRADO;
-  const cy = -centro.lat * KM_POR_GRADO;
+  const mundo = KM_ECUADOR * Math.cos(centro.lat * RAD) / kmPorPx;   // lo que mediría el mapamundi entero a esta escala
+  const mx = mercatorX(centro.lon);
+  const my = mercatorY(centro.lat);
   return {
-    kmPorPx, cx, cy, ancho, alto,
+    kmPorPx, ancho, alto, mundo, mx, my,
+    cx: mx * mundo * kmPorPx,           // posición del centro en km (para la cuadrícula del mapa esquemático)
+    cy: my * mundo * kmPorPx,
     aPx(p) {
       return {
-        x: ancho / 2 + (p.lon * cosLat * KM_POR_GRADO - cx) / kmPorPx,
-        y: alto / 2 + (-p.lat * KM_POR_GRADO - cy) / kmPorPx,
+        x: ancho / 2 + (mercatorX(p.lon) - mx) * mundo,
+        y: alto / 2 + (mercatorY(p.lat) - my) * mundo,
       };
     },
     aGeo(q) {
       return {
-        lat: -(cy + (q.y - alto / 2) * kmPorPx) / KM_POR_GRADO,
-        lon: (cx + (q.x - ancho / 2) * kmPorPx) / (cosLat * KM_POR_GRADO),
+        lat: latitudDe(my + (q.y - alto / 2) / mundo),
+        lon: (mx + (q.x - ancho / 2) / mundo) * 360 - 180,
       };
     },
   };
@@ -840,9 +899,18 @@ function crearVista(puntosVisibles) {
   return vistaCon(centro, kmPorPx, MAPA.ancho, MAPA.alto);
 }
 
-// Encuadre fijo del mapa en el que el cliente marca su destino.
+// Encuadre del mapa en el que el cliente marca su destino: el centro de Madrid,
+// corrido lo justo para que el coche quede siempre dentro.
 function vistaElegir() {
-  return vistaCon(MAPA.elegir.centro, MAPA.elegir.kmPorPx, MAPA.ancho, MAPA.elegir.alto);
+  const e = MAPA.elegir;
+  const coche = estado.pedido.origen;
+  const holguraLat = (e.alto / 2 - e.margen) * e.kmPorPx / KM_POR_GRADO;
+  const holguraLon = (MAPA.ancho / 2 - e.margen) * e.kmPorPx / (KM_POR_GRADO * Math.cos(e.centro.lat * RAD));
+  const centro = {
+    lat: Math.min(Math.max(e.centro.lat, coche.lat - holguraLat), coche.lat + holguraLat),
+    lon: Math.min(Math.max(e.centro.lon, coche.lon - holguraLon), coche.lon + holguraLon),
+  };
+  return vistaCon(centro, e.kmPorPx, MAPA.ancho, e.alto);
 }
 
 // Punto donde empieza el conductor: a poco más de 1 km del coche, por el lado contrario al destino.
@@ -861,8 +929,11 @@ function salidaConductor(origen, destino) {
   };
 }
 
-// Ruta dibujada entre dos puntos: tres tramos, para que parezca un recorrido por calles.
+// Ruta dibujada entre dos puntos. Sobre el mapa real es una línea recta (no calculamos
+// el recorrido por calles, y un zigzag inventado cruzaría manzanas). En el esquemático,
+// tres tramos, para que parezca un recorrido por calles.
 function rutaEntre(a, b) {
+  if (mapaReal) return [a, b];
   const dx = b.x - a.x, dy = b.y - a.y;
   return Math.abs(dy) >= Math.abs(dx)
     ? [a, { x: a.x, y: a.y + dy * 0.35 }, { x: b.x, y: a.y + dy * 0.65 }, b]
@@ -913,8 +984,45 @@ function trazo(vista, puntos, cerrado) {
   }).join(' L') + (cerrado ? ' Z' : '');
 }
 
-// El fondo: una cuadrícula de calles, las referencias de Madrid y los nombres de zona.
+// Cuánto se amplía el dibujo del mapa en pantalla: en el móvil ocupa todo el ancho de la
+// app; en el portátil, lo que marque el ajuste de tamaño de los dos móviles.
+function escalaEnPantalla() {
+  if (esMovil.matches) return (Math.min(window.innerWidth, 480) - 40) / MAPA.ancho;
+  return parseFloat(document.getElementById('escenario').style.zoom) || 1;
+}
+
+// Los trozos de mapa real (de OpenStreetMap) que hacen falta para llenar un encuadre.
+function teselas(vista) {
+  // Nivel de detalle: el que deja cada trozo entre el 75 % y el 150 % de su tamaño natural.
+  const zoomExacto = Math.log2(vista.mundo * escalaEnPantalla() / TESELA.lado);
+  const z = Math.max(0, Math.min(TESELA.zoomMax, Math.floor(zoomExacto + 0.415)));
+  const porLado = 2 ** z;                                  // trozos que tiene el mapamundi de lado a lado
+  const lado = vista.mundo / porLado;                      // lo que mide un trozo en nuestro dibujo
+  const colIzquierda = vista.mx * porLado - vista.ancho / 2 / lado;
+  const filaArriba = vista.my * porLado - vista.alto / 2 / lado;
+  const medida = (lado + 0.5).toFixed(2);                  // medio punto de más: tapa la rendija entre trozos
+  let imagenes = '';
+  for (let fila = Math.floor(filaArriba); fila < filaArriba + vista.alto / lado; fila++) {
+    if (fila < 0 || fila >= porLado) continue;
+    for (let col = Math.floor(colIzquierda); col < colIzquierda + vista.ancho / lado; col++) {
+      const x = ((col - colIzquierda) * lado).toFixed(2);
+      const y = ((fila - filaArriba) * lado).toFixed(2);
+      const columna = ((col % porLado) + porLado) % porLado;
+      imagenes += `<image href="${TESELA.url(z, columna, fila)}" x="${x}" y="${y}" width="${medida}" height="${medida}"/>`;
+    }
+  }
+  // La clave identifica el encuadre: si al redibujar es el mismo, se reutilizan los trozos ya cargados.
+  const clave = [z, vista.mx.toFixed(7), vista.my.toFixed(7), vista.mundo.toFixed(1), vista.ancho, vista.alto].join('_');
+  return `<g data-teselas="${clave}">${imagenes}</g>`;
+}
+
+// El fondo del mapa. Con internet, el mapa real. Sin él, el esquemático: una cuadrícula
+// de calles, las referencias de Madrid y los nombres de zona.
 function fondoMapa(vista) {
+  if (mapaReal) {
+    return `<rect class="tierra" width="${vista.ancho}" height="${vista.alto}"/>${teselas(vista)}
+      <text class="credito" x="${vista.ancho - 5}" y="${vista.alto - 4}">© OpenStreetMap</text>`;
+  }
   const k = vista.kmPorPx;
   const paso = 0.5 / k >= 22 ? 0.5 : (1 / k >= 22 ? 1 : 2);     // separación entre calles, en km
   let calles = '';
@@ -955,17 +1063,34 @@ function posicionMarcador(p) {
   return `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`;
 }
 
-// Mapa para pedir: el punto azul es el coche (GPS simulado) y el cliente toca su destino.
+// Etiqueta corta junto a «Tu coche»: de dónde sale el punto de recogida.
+function chipGPS() {
+  return { real: 'GPS', fuera: 'Fuera de Madrid' }[gps.estado] || 'GPS simulado';
+}
+// Aviso que se pone sobre el mapa cuando el viaje no sale de la ubicación real.
+// Se quita al marcar el destino, para no tapar la chincheta.
+function notaGPS() {
+  const texto = {
+    buscando: 'Buscando tu ubicación…',
+    fuera: 'Estás fuera de Madrid · viaje simulado',
+    sin_acceso: 'Sin acceso a tu ubicación · viaje simulado',
+  }[gps.estado];
+  return texto ? `<span class="mapa-nota">${texto}</span>` : '';
+}
+
+// Mapa para pedir: el punto azul es el coche (lo sitúa el GPS) y el cliente toca su destino.
 function mapaElegir() {
   const vista = vistaElegir();
   const coche = vista.aPx(estado.pedido.origen);
   const destino = estado.pedido.destino ? vista.aPx(estado.pedido.destino) : null;
+  const linea = destino ? lineaDe(rutaEntre(coche, destino)) : '';
   // La chincheta del destino apunta hacia abajo; si el punto está pegado al borde
   // de arriba se dibuja al revés, para que no se salga del mapa.
   return `<button type="button" class="mapa-boton" data-elegir-destino aria-label="Mapa de Madrid. Toca un punto para marcar el destino.">
-      <svg class="mapa" viewBox="0 0 ${vista.ancho} ${vista.alto}" aria-hidden="true">
+      <svg class="mapa${mapaReal ? ' real' : ''}" viewBox="0 0 ${vista.ancho} ${vista.alto}" aria-hidden="true">
         ${fondoMapa(vista)}
-        ${destino ? `<path class="ruta-previa" d="${lineaDe(rutaEntre(coche, destino))}"/>` : ''}
+        ${destino && mapaReal ? `<path class="ruta-borde fino" d="${linea}"/>` : ''}
+        ${destino ? `<path class="ruta-previa" d="${linea}"/>` : ''}
         <g transform="${posicionMarcador(coche)}"><circle class="halo gps" r="7"/><circle class="gps-punto" r="6"/></g>
         ${etiquetaMapa(coche, 'Tu coche', vista, 'gps')}
         ${destino ? `<g transform="${posicionMarcador(destino)}${destino.y < 26 ? ' scale(1 -1)' : ''}">
@@ -973,7 +1098,7 @@ function mapaElegir() {
           <circle class="destino-ojo" cy="-14.5" r="3"/>
         </g>` : ''}
       </svg>
-      ${destino ? '' : '<span class="mapa-pista">Toca tu destino en el mapa</span>'}
+      ${destino ? '' : notaGPS() + '<span class="mapa-pista">Toca tu destino en el mapa</span>'}
     </button>`;
 }
 
@@ -1001,8 +1126,9 @@ function mapa(rol) {
     ? `<text class="marcador-texto" y="3.2">${CONDUCTOR.iniciales}</text>`
     : `<path d="M-6.5 2 V-0.8 L-4.6 -1.2 L-2.6 -4 H2.8 L4.8 -1.2 L6.5 -0.6 V2 Z" fill="#fff"/>
        <circle class="marcador-rueda" cx="-3.5" cy="2.4" r="1.7"/><circle class="marcador-rueda" cx="3.5" cy="2.4" r="1.7"/>`;
-  return `<svg class="mapa" viewBox="0 0 ${g.vista.ancho} ${g.vista.alto}" role="img" aria-label="Mapa esquemático del recorrido">
+  return `<svg class="mapa${mapaReal ? ' real' : ''}" viewBox="0 0 ${g.vista.ancho} ${g.vista.alto}" role="img" aria-label="Mapa del recorrido">
       ${fondoMapa(g.vista)}
+      ${mapaReal ? `<path class="ruta-borde" d="${linea}"/>` : ''}
       <path class="ruta-base" d="${linea}"/>
       <path class="ruta-hecha" d="${linea}" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${(1 - estado.progreso).toFixed(3)}" data-ruta/>
       <circle class="salida" cx="${g.ruta[0].x.toFixed(1)}" cy="${g.ruta[0].y.toFixed(1)}" r="4"/>
@@ -1013,7 +1139,9 @@ function mapa(rol) {
         ${dentro}
       </g>
     </svg>
-    <p class="mapa-pie">Mapa esquemático · posiciones simuladas</p>`;
+    <p class="mapa-pie">${mapaReal
+      ? 'Mapa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · recorrido simulado, en línea recta'
+      : 'Mapa esquemático · posiciones simuladas'}</p>`;
 }
 
 // Foto simulada: un dibujo del coche visto desde cada lado.
@@ -1072,7 +1200,7 @@ function pantallaCliente() {
           ${mapaElegir()}
           <div class="tarjeta compacta">
             <ul class="ruta">
-              <li class="desde"><i></i><div><small>Tu coche <span class="chip-gps">GPS simulado</span></small><b>${e.pedido.origen.nombre}</b></div></li>
+              <li class="desde"><i></i><div><small>Tu coche <span class="chip-gps">${chipGPS()}</span></small><b>${e.pedido.origen.nombre}</b></div></li>
               <li class="hasta"><i></i>${destino
                 ? `<div><small>Destino · ${kms(calculo.km)} · ${calculo.minutos} min</small><b>${destino.nombre}</b></div>`
                 : `<div><small>Destino</small><b class="falta">Toca el mapa para elegirlo</b></div>`}</li>
@@ -1318,6 +1446,7 @@ const ACCIONES = {
     if (estado.fase !== 'presupuesto') return;
     estado.precio = null;
     estado.fase = 'pedir';
+    usarOrigenActual();         // por si el GPS ha contestado mientras se miraba el presupuesto
   },
   pagar() {
     // A partir de aquí el precio queda cerrado: ya no se vuelve a calcular.
@@ -1389,8 +1518,17 @@ function pintarMovil(id, html) {
   const cuerpo = el.querySelector('.app-cuerpo');
   const tituloAntes = titulo ? titulo.textContent : null;
   const scroll = cuerpo ? cuerpo.scrollTop : 0;
+  // Los trozos de mapa ya cargados se guardan para volver a colocarlos tal cual:
+  // así el mapa no parpadea cada vez que se redibuja la pantalla.
+  const cargadas = {};
+  el.querySelectorAll('[data-teselas]').forEach((grupo) => { cargadas[grupo.getAttribute('data-teselas')] = grupo; });
 
   el.innerHTML = html;
+
+  el.querySelectorAll('[data-teselas]').forEach((grupo) => {
+    const anterior = cargadas[grupo.getAttribute('data-teselas')];
+    if (anterior) grupo.replaceWith(anterior);
+  });
 
   // Si seguimos en la misma pantalla, se conserva la posición a la que se había deslizado.
   const tituloNuevo = el.querySelector('h3');
@@ -1538,8 +1676,54 @@ window.addEventListener('resize', () => {
   pintar();
 });
 
+/* ---------- 10. GPS DEL MÓVIL Y MAPA REAL ---------- */
+// El punto de recogida solo se cambia mientras se está pidiendo; con un pedido en marcha no se toca.
+function usarOrigenActual() {
+  if (estado.fase !== 'pedir') return;
+  estado.pedido.origen = origenActual();
+  // Si el destino que ya estaba marcado se queda fuera del mapa, se quita para elegirlo de nuevo.
+  const destino = estado.pedido.destino;
+  if (destino) {
+    const q = vistaElegir().aPx(destino);
+    if (q.x < 0 || q.y < 0 || q.x > MAPA.ancho || q.y > MAPA.elegir.alto) estado.pedido.destino = null;
+  }
+}
+// El GPS ha contestado: si el móvil está en Madrid, el viaje sale de ahí; si no, se simula.
+function ubicacionRecibida(posicion) {
+  const punto = { lat: posicion.coords.latitude, lon: posicion.coords.longitude };
+  if (distanciaRectaKm(punto, PUERTA_DEL_SOL) > CONFIG.radioServicioKm) {
+    gps = { estado: 'fuera', punto: null };
+  } else {
+    punto.nombre = 'Cerca de ' + sitioMasCercano(punto).nombre;
+    gps = { estado: 'real', punto };
+  }
+  usarOrigenActual();
+  pintar();
+}
+// No hay permiso, no hay GPS o ha tardado demasiado: el viaje se simula.
+function ubicacionFallida() {
+  gps = { estado: 'sin_acceso', punto: null };
+  usarOrigenActual();
+  pintar();
+}
+// Pregunta al móvil dónde está (el navegador pide permiso a la persona).
+function pedirUbicacion() {
+  if (!navigator.geolocation) { ubicacionFallida(); return; }
+  navigator.geolocation.getCurrentPosition(ubicacionRecibida, ubicacionFallida,
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+}
+// Pide un trozo de mapa de Madrid: si llega, hay internet y se usa el mapa real.
+function comprobarMapaReal() {
+  const v = vistaElegir();
+  const prueba = new Image();
+  prueba.onload = () => { mapaReal = true; pintar(); };
+  prueba.src = TESELA.url(11, Math.floor(v.mx * 2048), Math.floor(v.my * 2048));
+}
+
 ajustarTamano();
 pintar();
+comprobarMapaReal();
+pedirUbicacion();
 </script>
 </body>
 </html>
